@@ -1,70 +1,63 @@
 package org.Root;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 public class Main {
 
     public static void main(String[] args) {
 
-        System.out.println("=== OS Kernel Scheduling Simulation (PRIORITY + MULTI-THREADING) ===");
+        System.out.println("=== OS Kernel Scheduling Simulation (RR → PRIORITY + MULTI-THREADING) ===");
 
-        // 1️ Scheduler: Priority scheduling
+        // Start with Round Robin first
         Scheduler scheduler = new Scheduler(
                 2,
-                Scheduler.Policy.PRIORITY
+                Scheduler.Policy.ROUND_ROBIN
         );
 
-        // Aging policy (avoid starvation)
-        scheduler.setAgingPolicy(
-                new ThresholdAgingPolicy(3, 2)
-        );
+        // Aging policy (only applied in PRIORITY mode)
+        scheduler.setAgingPolicy(new ThresholdAgingPolicy(3, 2));
 
-        // Core kernel modules
         CPU cpu = new CPU();
         Dispatcher dispatcher = new Dispatcher();
 
-        //  Create processes
-        Process p1 = new Process(1, 1, 4); // highest priority
+        // Create processes (pid, priority, burstTime)
+        Process p1 = new Process(1, 1, 4);
         Process p2 = new Process(2, 4, 6);
-        Process p3 = new Process(3, 8, 5); // lowest -> aging
+        Process p3 = new Process(3, 8, 5);
         Process p4 = new Process(4, 6, 7);
         Process p5 = new Process(5, 2, 3);
 
-        scheduler.addProcess(p1);
-        scheduler.addProcess(p2);
-        scheduler.addProcess(p3);
-        scheduler.addProcess(p4);
-        scheduler.addProcess(p5);
+        List<Process> allProcesses = Arrays.asList(p1, p2, p3, p4, p5);
 
-        //  Waiting list for I/O simulation
-        List<Process> waitingList = new ArrayList<>();
+        // Add all to scheduler
+        for (Process p : allProcesses) scheduler.addProcess(p);
 
-        // Kernel threads
+        // Thread-safe waiting list
+        List<Process> waitingList = Collections.synchronizedList(new ArrayList<>());
+
         Thread schedulerThread = new Thread(
-                new SchedulerThread(scheduler, dispatcher, cpu),
+                new SchedulerThread(scheduler, dispatcher, cpu, waitingList, allProcesses),
                 "SchedulerThread"
         );
 
         Thread stateManagerThread = new Thread(
-                new StateManagerThread(scheduler, waitingList),
+                new StateManagerThread(scheduler, waitingList, allProcesses),
                 "StateManagerThread"
         );
 
-        //  Start threads concurrently
         schedulerThread.start();
         stateManagerThread.start();
 
-        //  Simulate I/O blocking (process enters WAITING)
+        // Switch policy after a short time to demonstrate BOTH RR and PRIORITY
         new Thread(() -> {
             try {
-                Thread.sleep(2000);
-                System.out.println(
-                        "[Main] Process " + p3.getPid() + " RUNNING → WAITING (I/O)"
-                );
-                p3.setState(ProcessState.WAITING);
-                waitingList.add(p3);
+                Thread.sleep(2500);
+                System.out.println("\n[Main] Switching Policy: ROUND_ROBIN → PRIORITY\n");
+                scheduler.setPolicy(Scheduler.Policy.PRIORITY);
             } catch (InterruptedException ignored) {}
-        }, "IO-Simulator").start();
+        }, "PolicySwitcher").start();
     }
 }

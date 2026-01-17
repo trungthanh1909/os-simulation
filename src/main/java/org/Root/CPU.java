@@ -1,5 +1,7 @@
 package org.Root;
 
+import java.util.List;
+
 public class CPU {
     private Process current;
 
@@ -8,36 +10,45 @@ public class CPU {
         p.setState(ProcessState.RUNNING);
     }
 
-    public synchronized Process execute(int quantum) {
+    public synchronized Process execute(Scheduler.Policy policy, int quantum, List<Process> waitingList) {
         if (current == null) return null;
 
-        if (quantum <= 0) {
-            // Priority scheduling: run to completion
+        // Run CPU burst depending on policy
+        if (policy == Scheduler.Policy.PRIORITY) {
+            // Non-preemptive priority: run to completion
             current.executeToCompletion();
         } else {
+            // Round robin: run time slice
             current.execute(quantum);
         }
 
-        Process finished = current;
+        Process result = current;
 
-        if (current.isFinished()) {
-            System.out.println(
-                    "[" + Thread.currentThread().getName() + "] Process "
-                            + current.getPid() + " RUNNING → TERMINATED"
-            );
-            current.setState(ProcessState.TERMINATED);
+        if (result.isFinished()) {
+            System.out.println("[" + Thread.currentThread().getName() + "] Process "
+                    + result.getPid() + " RUNNING → TERMINATED");
+            result.setState(ProcessState.TERMINATED);
         } else {
-            System.out.println(
-                    "[" + Thread.currentThread().getName() + "] Process "
-                            + current.getPid() + " RUNNING → READY"
-            );
-            current.setState(ProcessState.READY);
+            // Only RR should frequently block / yield; but we can allow I/O in both (optional).
+            // IMPORTANT: block only while RUNNING, and put into waitingList.
+            boolean requestIO = Math.random() < 0.25; // 25% chance to block for I/O
+            if (requestIO) {
+                System.out.println("[" + Thread.currentThread().getName() + "] Process "
+                        + result.getPid() + " RUNNING → WAITING (I/O)");
+                result.setState(ProcessState.WAITING);
+                synchronized (waitingList) {
+                    waitingList.add(result);
+                }
+            } else {
+                System.out.println("[" + Thread.currentThread().getName() + "] Process "
+                        + result.getPid() + " RUNNING → READY");
+                result.setState(ProcessState.READY);
+            }
         }
 
         current = null;
-        return finished;
+        return result;
     }
-
 
     public synchronized boolean isIdle() {
         return current == null;
